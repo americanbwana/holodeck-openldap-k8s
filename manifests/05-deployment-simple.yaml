@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openldap-simple
+  namespace: ldap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openldap-simple
+  template:
+    metadata:
+      labels:
+        app: openldap-simple
+    spec:
+      initContainers:
+        - name: setup-ldif
+          image: busybox:1.35
+          command: 
+            - sh
+            - -c
+            - |
+              cp /source/custom.ldif /custom-ldif/01-custom.ldif
+              chown 911:911 /custom-ldif/01-custom.ldif
+              chmod 644 /custom-ldif/01-custom.ldif
+              echo "LDIF file copied successfully"
+          volumeMounts:
+            - name: ldif-source
+              mountPath: /source
+              readOnly: true
+      containers:
+        - name: openldap
+          image: osixia/openldap:1.5.0
+          ports:
+            - containerPort: 389
+              name: ldap
+            - containerPort: 636
+              name: ldaps
+          env:
+            - name: LDAP_ORGANISATION
+              value: "VCF Lab"
+            - name: LDAP_DOMAIN
+              value: "vcf.lab"
+            - name: LDAP_ADMIN_PASSWORD
+              value: "adminpassword"
+            - name: LDAP_TLS
+              value: "false"
+            - name: LDAP_LOG_LEVEL
+              value: "256"
+            - name: LDAP_SEED_INTERNAL_LDIF_PATH
+              value: "/custom-ldif"
+          volumeMounts:
+            - name: openldap-data
+              mountPath: /var/lib/ldap
+            - name: openldap-config
+              mountPath: /etc/ldap/slapd.d
+            - name: ldif-writable
+              mountPath: /custom-ldif
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+      volumes:
+        - name: openldap-data
+          persistentVolumeClaim:
+            claimName: openldap-data
+        - name: openldap-config
+          persistentVolumeClaim:
+            claimName: openldap-config
+        - name: ldif-source
+          configMap:
+            name: openldap-config
+            items:
+              - key: custom.ldif
+                path: custom.ldif
+        - name: ldif-writable
+          emptyDir: {}

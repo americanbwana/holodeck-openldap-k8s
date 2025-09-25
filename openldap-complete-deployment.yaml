@@ -1,0 +1,272 @@
+# Complete OpenLDAP Deployment for Kubernetes
+# This single file contains all resources needed to deploy OpenLDAP
+# 
+# Features:
+# - OpenLDAP server with custom domain (vcf.lab)
+# - Admin password: adminpassword
+# - Custom users: vcfa-01, vcfa-02 (password: VMware1!)
+# - Custom groups: admins, vcf-users
+# - Persistent storage for data and configuration
+# - NodePort service for external access
+# - Lab environment configuration
+#
+# Usage:
+# kubectl apply -f openldap-complete-deployment.yaml
+# Access: ldap://your-node-ip:30389
+# Admin DN: cn=admin,dc=vcf,dc=lab
+
+---
+# Namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ldap
+  labels:
+    name: ldap
+
+---
+# PersistentVolume for OpenLDAP Data
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: openldap-data
+  labels:
+    app: openldap
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /mnt/data/openldap-data
+    type: DirectoryOrCreate
+
+---
+# PersistentVolume for OpenLDAP Config
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: openldap-config
+  labels:
+    app: openldap
+spec:
+  capacity:
+    storage: 500Mi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  hostPath:
+    path: /mnt/data/openldap-config
+    type: DirectoryOrCreate
+
+---
+# PersistentVolumeClaim for OpenLDAP Data
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openldap-data
+  namespace: ldap
+  labels:
+    app: openldap
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: ""
+  volumeName: openldap-data
+
+---
+# PersistentVolumeClaim for OpenLDAP Config
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openldap-config
+  namespace: ldap
+  labels:
+    app: openldap
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 500Mi
+  storageClassName: ""
+  volumeName: openldap-config
+
+---
+# ConfigMap with Custom LDIF for Users and Groups
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openldap-config
+  namespace: ldap
+  labels:
+    app: openldap
+data:
+  custom.ldif: |
+    # Create Organizational Units
+    dn: ou=groups,dc=vcf,dc=lab
+    objectClass: organizationalUnit
+    ou: groups
+
+    dn: ou=users,dc=vcf,dc=lab
+    objectClass: organizationalUnit
+    ou: users
+
+    # Create Groups
+    dn: cn=admins,ou=groups,dc=vcf,dc=lab
+    objectClass: groupOfNames
+    cn: admins
+    description: Administrators group
+    member: cn=admin,dc=vcf,dc=lab
+
+    dn: cn=vcf-users,ou=groups,dc=vcf,dc=lab
+    objectClass: groupOfNames
+    cn: vcf-users
+    description: VCF Users group
+    member: uid=vcfa01,ou=users,dc=vcf,dc=lab
+    member: uid=vcfa02,ou=users,dc=vcf,dc=lab
+
+    # Create Users
+    dn: uid=vcfa01,ou=users,dc=vcf,dc=lab
+    objectClass: inetOrgPerson
+    objectClass: person
+    objectClass: top
+    cn: VCFA01 User
+    sn: VCFA01
+    givenName: VCF Admin 01
+    displayName: VCF Admin 01
+    mail: vcfa01@vcf.lab
+    uid: vcfa01
+    userPassword: VMware1!
+
+    dn: uid=vcfa02,ou=users,dc=vcf,dc=lab
+    objectClass: inetOrgPerson
+    objectClass: person
+    objectClass: top
+    cn: VCFA02 User
+    sn: VCFA02
+    givenName: VCF Admin 02
+    displayName: VCF Admin 02
+    mail: vcfa02@vcf.lab
+    uid: vcfa02
+    userPassword: VMware1!
+
+---
+# NodePort Service for External Access
+apiVersion: v1
+kind: Service
+metadata:
+  name: openldap-service
+  namespace: ldap
+  labels:
+    app: openldap
+spec:
+  type: NodePort
+  ports:
+    - port: 389
+      targetPort: 389
+      nodePort: 30389
+      name: ldap
+  selector:
+    app: openldap
+
+---
+# OpenLDAP Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openldap
+  namespace: ldap
+  labels:
+    app: openldap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openldap
+  template:
+    metadata:
+      labels:
+        app: openldap
+    spec:
+      initContainers:
+        - name: setup-custom-ldif
+          image: busybox:1.35
+          command:
+            - sh
+            - -c
+            - |
+              cp /source/custom.ldif /custom-ldif/01-custom.ldif
+              chown 911:911 /custom-ldif/01-custom.ldif
+              chmod 644 /custom-ldif/01-custom.ldif
+              echo "LDIF file copied successfully"
+          volumeMounts:
+            - name: ldif-writable
+              mountPath: /custom-ldif
+            - name: ldif-source
+              mountPath: /source
+              readOnly: true
+      containers:
+        - name: openldap
+          image: osixia/openldap:1.5.0
+          ports:
+            - containerPort: 389
+              name: ldap
+          env:
+            - name: LDAP_ORGANISATION
+              value: "VCF Lab"
+            - name: LDAP_DOMAIN
+              value: "vcf.lab"
+            - name: LDAP_ADMIN_PASSWORD
+              value: "adminpassword"
+            - name: LDAP_TLS
+              value: "false"
+            - name: LDAP_LOG_LEVEL
+              value: "256"
+            - name: LDAP_SEED_INTERNAL_LDIF_PATH
+              value: "/custom-ldif"
+          volumeMounts:
+            - name: openldap-data
+              mountPath: /var/lib/ldap
+            - name: openldap-config
+              mountPath: /etc/ldap/slapd.d
+            - name: ldif-writable
+              mountPath: /custom-ldif
+          resources:
+            requests:
+              memory: "256Mi"
+              cpu: "250m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          readinessProbe:
+            tcpSocket:
+              port: 389
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 389
+            initialDelaySeconds: 60
+            periodSeconds: 30
+      volumes:
+        - name: openldap-data
+          persistentVolumeClaim:
+            claimName: openldap-data
+        - name: openldap-config
+          persistentVolumeClaim:
+            claimName: openldap-config
+        - name: ldif-source
+          configMap:
+            name: openldap-config
+            items:
+              - key: custom.ldif
+                path: custom.ldif
+        - name: ldif-writable
+          emptyDir: {}

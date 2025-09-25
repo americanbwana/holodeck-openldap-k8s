@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openldap-config
+  namespace: ldap
+data:
+  LDAP_ORGANISATION: "VCF Lab"
+  LDAP_DOMAIN: "vcf.lab"
+  LDAP_ADMIN_PASSWORD: "adminpassword"
+  LDAP_CONFIG_PASSWORD: "configpassword"
+  LDAP_TLS: "true"
+  LDAP_TLS_CRT_FILENAME: "tls.crt"
+  LDAP_TLS_KEY_FILENAME: "tls.key"
+  LDAP_TLS_VERIFY_CLIENT: "never"
+  LDAP_REMOVE_CONFIG_AFTER_SETUP: "false"
+  LDAP_SEED_INTERNAL_LDIF_PATH: "/container/service/slapd/assets/config/bootstrap/ldif/custom"
+  LDAP_TLS_CA_CRT_FILENAME: "tls.crt"
+  LDAP_PORT: "389"
+  LDAP_SSL_PORT: "636"
+  LDAP_LOG_LEVEL: "256"
+  LDAP_TLS_ENFORCE: "false"
+  LDAP_TLS_PROTOCOL_MIN: "3.1"
+  LDAP_TLS_CIPHER_SUITE: "NORMAL"
+  LDAP_TLS_REQCERT: "never"
+  KEEP_EXISTING_CONFIG: "false"
+  LDAP_NOFILE: "1024"
+  LDAP_RFC2307BIS_SCHEMA: "false"
+  LDAP_BACKEND: "hdb"
+  
+  # Custom LDIF for creating users and groups
+  custom.ldif: |
+    dn: ou=groups,dc=vcf,dc=lab
+    objectClass: organizationalUnit
+    ou: groups
+
+    dn: ou=users,dc=vcf,dc=lab
+    objectClass: organizationalUnit
+    ou: users
+
+    dn: cn=admins,ou=groups,dc=vcf,dc=lab
+    objectClass: groupOfNames
+    cn: admins
+    member: cn=admin,dc=vcf,dc=lab
+
+    dn: cn=vcfusers,ou=groups,dc=vcf,dc=lab
+    objectClass: groupOfNames
+    cn: vcfusers
+    member: uid=vcfa01,ou=users,dc=vcf,dc=lab
+    member: uid=vcfa02,ou=users,dc=vcf,dc=lab
+
+    dn: uid=vcfa01,ou=users,dc=vcf,dc=lab
+    objectClass: inetOrgPerson
+    objectClass: posixAccount
+    objectClass: shadowAccount
+    uid: vcfa01
+    sn: User
+    givenName: VCFA01
+    cn: VCFA01 User
+    displayName: VCFA01 User
+    uidNumber: 10000
+    gidNumber: 10000
+    userPassword: VMware1!
+    homeDirectory: /home/vcfa01
+    loginShell: /bin/bash
+    shadowLastChange: 0
+    shadowMax: 99999
+    shadowWarning: 7
+
+    dn: uid=vcfa02,ou=users,dc=vcf,dc=lab
+    objectClass: inetOrgPerson
+    objectClass: posixAccount
+    objectClass: shadowAccount
+    uid: vcfa02
+    sn: User
+    givenName: VCFA02
+    cn: VCFA02 User
+    displayName: VCFA02 User
+    uidNumber: 10001
+    gidNumber: 10000
+    userPassword: VMware1!
+    homeDirectory: /home/vcfa02
+    loginShell: /bin/bash
+    shadowLastChange: 0
+    shadowMax: 99999
+    shadowWarning: 7

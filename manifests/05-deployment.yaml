@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openldap
+  namespace: ldap
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openldap
+  template:
+    metadata:
+      labels:
+        app: openldap
+    spec:
+      securityContext:
+        fsGroup: 101
+        runAsUser: 101
+        runAsGroup: 101
+      containers:
+        - name: openldap
+          image: osixia/openldap:1.5.0
+          ports:
+            - containerPort: 636
+              name: ldaps
+          volumeMounts:
+            - name: openldap-data
+              mountPath: /var/lib/ldap
+            - name: openldap-config
+              mountPath: /etc/ldap/slapd.d
+            - name: ldap-certs
+              mountPath: /container/service/slapd/assets/certs
+              readOnly: true
+            - name: custom-ldif
+              mountPath: /container/service/slapd/assets/config/bootstrap/ldif/custom
+              readOnly: false
+          env:
+            - name: CONTAINER_LOG_LEVEL
+              value: "4"
+            - name: LDAP_LOG_LEVEL
+              value: "256"
+            - name: KEEP_EXISTING_CONFIG
+              value: "false"
+            - name: LDAP_SKIP_DEFAULT_TREE
+              value: "true"
+          envFrom:
+            - configMapRef:
+                name: openldap-config
+          startupProbe:
+            tcpSocket:
+              port: 636
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 30
+      volumes:
+        - name: openldap-data
+          persistentVolumeClaim:
+            claimName: openldap-data
+        - name: openldap-config
+          persistentVolumeClaim:
+            claimName: openldap-config
+        - name: ldap-certs
+          secret:
+            secretName: ldap-tls
+        - name: custom-ldif
+          configMap:
+            name: openldap-config
+            items:
+              - key: custom.ldif
+                path: custom.ldif
